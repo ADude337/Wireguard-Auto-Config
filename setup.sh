@@ -57,8 +57,8 @@ sleep 1.5
 hostIP=$(
   ip -4 route get 1.1.1.1 2>/dev/null |
     awk '{for (i = 1; i <= NF; i++) if ($i == "src") { print $(i + 1); exit }}'
-
 )
+
 if [[ -z "${hostIP:-}" ]]; then
   read -rp "No IP address detected, please enter it here" hostIP </dev/tty
 fi
