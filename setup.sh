@@ -10,7 +10,9 @@ set -eu pipefail
 #the second part just makes sure it uses the first variable it sees
 TARGET_USER="${SUDO_USER:-$USER}"
 USER_HOME=$(getent passwd "$TARGET_USER" | cut -d: -f6)
-config="${USER_HOME}/Projects/wireguardtest.conf"
+# config="${USER_HOME}/Projects/wireguardtest.conf"
+
+config="/etc/wireguard/wg0.conf"
 installPackages=("wireguard-tools" "openssh" "sshpass")
 
 # these aren't used until later
@@ -50,7 +52,6 @@ sleep 1
 
 mkdir -p "$(dirname "$config")"
 umask 077
-sleep 1
 
 echo "Detecing host IP address..."
 sleep 1.5
@@ -88,7 +89,8 @@ sleep 1
 # the %s in this section call the variables after to be used as a string, and simply follow from left to right
 #
 # also the network made here defaults to a 255.255.255.0 subnet mask just because who needs more than 255 different devices on one network
-printf "[Interface]\naddress = %s/24\nListenPort = 51820\nPrivateKey=%s\n" "$ipaddress" "$PRI_KEY" | sudo tee "$config" >/dev/null
+printf "[Interface]\naddress = %s/24\nListenPort = 51820\nPrivateKey=%s\n\n" "$ipaddress" "$PRI_KEY" | sudo tee "$config" >/dev/null
+
 # this is to steamline the process of testing this script on SSH servers
 # this will also be where all the next variables will be stored
 # this section does essentially the same thing as the script above,
@@ -114,13 +116,14 @@ while true; do
 
   if PUB_KEY_C=$(
     SSHPASS="$remotePass" sshpass -e ssh "${clientssh[0]}@${clientssh[1]}" 'bash -s' <<EOF
-  mkdir -p ${remoteFile} >&2
-  printf '%s\n' "$remotePass" | sudo -S pacman -S --noconfirm wireguard-tools >&2    
+  printf "Setting up remote device...\n" >&2
+  printf '%s\n' "$remotePass" | sudo -S mkdir -p "${config}" >/dev/null 2>&1
+  printf '%s\n' "$remotePass" | sudo -S pacman -S --noconfirm wireguard-tools >/dev/null 2>&1
   umask 077
   PRI_KEY_C=\$(wg genkey)
   PUB_KEY_C=\$(printf '%s' "\$PRI_KEY_C" | wg pubkey)
-  printf "[Interface]\naddress = %s.%s/24\nPrivateKey = %s\n\n" "$networkNumber" "$((hostNumber + i + 1))" "\$PRI_KEY_C" > ${remoteFile}/wireguardtest.conf
-  printf "[Peer]\nPublicKey = %s\nEndpoint = %s:51820\nAllowedIPs = %s.0/24\nPersistentKeepalive = 25\n" "$PUB_KEY" "$hostIP" "$networkNumber" >> ${remoteFile}/wireguardtest.conf
+  printf '%s\n' "$remotePass" | printf "[Interface]\nAddress = %s.%s/24\nPrivateKey = %s\n\n" "$networkNumber" "$((hostNumber + i + 1))" "\$PRI_KEY_C" | sudo -S tee ${config} >/dev/null
+  printf '%s\n' "$remotePass" | printf "[Peer]\nPublicKey = %s\nEndpoint = %s:51820\nAllowedIPs = %s.0/24\nPersistentKeepalive = 25\n" "$PUB_KEY" "$hostIP" "$networkNumber" | sudo -S tee -a ${config} >/dev/null
   printf '%s' "\$PUB_KEY_C"
 EOF
   ) && [[ -n "$PUB_KEY_C" ]]; then
@@ -128,7 +131,7 @@ EOF
     unset remotePass
     pKeys+=("$PUB_KEY_C")
     echo "Remote setup complete!"
-    sleep 1
+    sleep 2
   else
     echo "Device setup failed :(" >&2
   fi
@@ -151,4 +154,5 @@ echo "Adding new clients to your config file..."
 sleep 2
 
 echo "Your config files should now be all set up."
+echo "You can run 'sudo wg-quick up wg0' to start your new wireguard connections."
 echo "Happy networking!"
